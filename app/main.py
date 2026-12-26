@@ -1,6 +1,11 @@
 import base64
 import sys
 
+import regex
+
+# GPT-2's pattern, the pat_str of tiktoken's r50k_base.
+GPT2_PATTERN = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}++| ?\p{N}++| ?[^\s\p{L}\p{N}]++|\s++$|\s+(?!\S)|\s"""
+
 FLAGS = ("--ranks",)
 
 
@@ -49,6 +54,14 @@ def byte_pair_merge(piece, ranks):
     return [ranks[part] for part in parts]
 
 
+def encode(text, ranks, pattern):
+    """Splits the text into pieces, then merges each piece on its own."""
+    tokens = []
+    for piece in regex.findall(pattern, text):
+        tokens.extend(byte_pair_merge(piece.encode("utf-8"), ranks))
+    return tokens
+
+
 def main():
     command = sys.argv[1]
     options, args = parse_args(sys.argv[2:])
@@ -56,7 +69,7 @@ def main():
 
     if command == "encode":
         text = args[0]
-        print(" ".join(map(str, byte_pair_merge(text.encode("utf-8"), ranks))))
+        print(" ".join(map(str, encode(text, ranks, GPT2_PATTERN))))
     elif command == "decode":
         tokens = {rank: token for token, rank in ranks.items()}
         data = b"".join(tokens[int(arg)] for arg in args)
