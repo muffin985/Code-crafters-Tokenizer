@@ -13,7 +13,18 @@ CL100K_PATTERN = (
 
 PATTERNS = {None: GPT2_PATTERN, "cl100k_base": CL100K_PATTERN}
 
-FLAGS = ("--ranks", "--encoding")
+SPECIAL_TOKENS = {
+    None: {},
+    "cl100k_base": {
+        "<|endoftext|>": 100257,
+        "<|fim_prefix|>": 100258,
+        "<|fim_middle|>": 100259,
+        "<|fim_suffix|>": 100260,
+        "<|endofprompt|>": 100276,
+    },
+}
+
+FLAGS = ("--ranks", "--encoding", "--allowed-special")
 
 
 def parse_args(args):
@@ -61,7 +72,7 @@ def byte_pair_merge(piece, ranks):
     return [ranks[part] for part in parts]
 
 
-def encode(text, ranks, pattern):
+def encode_ordinary(text, ranks, pattern):
     """Splits the text into pieces, then merges each piece on its own."""
     tokens = []
     for piece in regex.findall(pattern, text):
@@ -69,17 +80,50 @@ def encode(text, ranks, pattern):
     return tokens
 
 
+def encode(text, ranks, pattern, special_tokens, allowed_special):
+    """Encodes text while enforcing or inserting special tokens."""
+    if not special_tokens:
+        return encode_ordinary(text, ranks, pattern)
+
+    if allowed_special != "all":
+        for tok in special_tokens:
+            if tok in text:
+                print(
+                    f"Encountered text corresponding to disallowed special token '{tok}'",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+        return encode_ordinary(text, ranks, pattern)
+
+    split_pattern = "(" + "|".join(regex.escape(t) for t in special_tokens) + ")"
+    tokens = []
+    for part in regex.split(split_pattern, text):
+        if not part:
+            continue
+        if part in special_tokens:
+            tokens.append(special_tokens[part])
+        else:
+            tokens.extend(encode_ordinary(part, ranks, pattern))
+    return tokens
+
+
 def main():
     command = sys.argv[1]
     options, args = parse_args(sys.argv[2:])
     ranks = load_ranks(options["--ranks"]) if "--ranks" in options else default_ranks()
-    pattern = PATTERNS[options.get("--encoding")]
+    encoding = options.get("--encoding")
+    pattern = PATTERNS[encoding]
+    special_tokens = SPECIAL_TOKENS.get(encoding, {})
 
     if command == "encode":
         text = args[0]
-        print(" ".join(map(str, encode(text, ranks, pattern))))
+        allowed_special = options.get("--allowed-special")
+        tokens = encode(text, ranks, pattern, special_tokens, allowed_special)
+        print(" ".join(map(str, tokens)))
     elif command == "decode":
         tokens = {rank: token for token, rank in ranks.items()}
+        for tok, tok_id in special_tokens.items():
+            tokens[tok_id] = tok.encode("utf-8")
         data = b"".join(tokens[int(arg)] for arg in args)
         print(data.decode("utf-8", errors="replace"))
     else:
