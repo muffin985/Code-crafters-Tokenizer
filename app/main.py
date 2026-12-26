@@ -6,7 +6,14 @@ import regex
 # GPT-2's pattern, the pat_str of tiktoken's r50k_base.
 GPT2_PATTERN = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}++| ?\p{N}++| ?[^\s\p{L}\p{N}]++|\s++$|\s+(?!\S)|\s"""
 
-FLAGS = ("--ranks",)
+# GPT-4's pattern, the pat_str of tiktoken's cl100k_base.
+CL100K_PATTERN = (
+    r"""'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+| ?[^\s\p{L}\p{N}]++[\r\n]*+|\s++$|\s*[\r\n]|\s+(?!\S)|\s"""
+)
+
+PATTERNS = {None: GPT2_PATTERN, "cl100k_base": CL100K_PATTERN}
+
+FLAGS = ("--ranks", "--encoding")
 
 
 def parse_args(args):
@@ -66,10 +73,11 @@ def main():
     command = sys.argv[1]
     options, args = parse_args(sys.argv[2:])
     ranks = load_ranks(options["--ranks"]) if "--ranks" in options else default_ranks()
+    pattern = PATTERNS[options.get("--encoding")]
 
     if command == "encode":
         text = args[0]
-        print(" ".join(map(str, encode(text, ranks, GPT2_PATTERN))))
+        print(" ".join(map(str, encode(text, ranks, pattern))))
     elif command == "decode":
         tokens = {rank: token for token, rank in ranks.items()}
         data = b"".join(tokens[int(arg)] for arg in args)
